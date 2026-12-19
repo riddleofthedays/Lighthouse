@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>door</title>
+<style>
+html,body{margin:0;height:100%;background:#07090c;color:#8a949f;font-family:Georgia,'Times New Roman',serif}
+body{display:flex;flex-direction:column}
+#stage{flex:1;position:relative;min-height:0}
+#stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#05080c}
+#idle{position:absolute;left:50%;top:46%;width:6px;height:6px;margin:-3px;border-radius:50%;background:#2a323b;box-shadow:0 0 18px 6px rgba(120,140,160,.08)}
+#bar{padding:14px 18px 22px;text-align:center;background:#07090c;border-top:1px solid #12171d}
+#in{width:min(360px,80vw);background:transparent;border:0;border-bottom:1px solid #2a323b;color:#cfd6dd;font:17px 'Courier New',monospace;text-align:center;padding:6px 4px;outline:none;letter-spacing:.05em}
+#in:focus{border-bottom-color:#5b6672}
+#msg{height:18px;margin-top:8px;font-size:13px;font-style:italic;color:#56606b;opacity:0;transition:opacity .4s}
+#msg.show{opacity:1}
+</style></head><body>
+<div id="stage"><div id="idle"></div></div>
+<div id="bar"><input id="in" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="passphrase"><div id="msg"></div></div>
+<script src="door.js"></script>
+<script>
+(function(){
+var inp=document.getElementById('in'),msg=document.getElementById('msg'),stage=document.getElementById('stage'),busy=false,t;
+function norm(s){return s.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g,'');}
+function b64(s){var r=atob(s),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
+function say(x){msg.textContent=x;msg.className='show';clearTimeout(t);t=setTimeout(function(){msg.className='';},2400);}
+async function tryOpen(pass){
+  var enc=new TextEncoder(),base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
+  for(var n=0;n<window.BLOBS.length;n++){
+    var b=window.BLOBS[n];
+    try{
+      var key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b64(b.s),iterations:window.ITER,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
+      var pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b64(b.i)},key,b64(b.c));
+      return new TextDecoder().decode(pt);
+    }catch(e){}
+  }
+  return null;
+}
+inp.addEventListener('keydown',async function(e){
+  if(e.key!=='Enter'||busy)return;
+  var p=norm(inp.value);if(!p)return;
+  busy=true;say('...');
+  var html=await tryOpen(p);
+  busy=false;
+  if(html===null){say('Nothing happens.');return;}
+  var old=stage.querySelector('iframe');if(old)old.remove();
+  var f=document.createElement('iframe');f.setAttribute('sandbox','allow-scripts');f.srcdoc=html;
+  stage.appendChild(f);var idle=document.getElementById('idle');if(idle)idle.style.display='none';
+  inp.value='';msg.className='';
+});
+})();
+</script></body></html>
